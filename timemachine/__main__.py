@@ -175,8 +175,8 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("--years-ago", type=parse_years_ago, default=DECADES)
         command.add_argument("--date", type=dt.date.fromisoformat,
                              default=dt.date.today(), help="pretend today is this day")
-        command.add_argument("--limit", type=int, default=20,
-                             help="songs per playlist")
+        command.add_argument("--limit", type=int, default=50,
+                             help="most songs per playlist (a shorter chart gives fewer)")
         if name != "chart":
             command.add_argument("--retry-misses", action="store_true")
             command.add_argument("--verbose", action="store_true",

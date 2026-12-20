@@ -123,6 +123,21 @@ class MatchingTests(unittest.TestCase):
         self.assertTrue(matching.score_track(
             wanted, track("A Summer Place", "Percy Faith")).accepted)
 
+    def test_duo_listed_under_a_joined_name(self):
+        wanted = song("Amami amami", "Mina / Adriano Celentano")
+        self.assertTrue(matching.score_track(
+            wanted, track("Amami amami", "MINACELENTANO")).accepted)
+        self.assertFalse(matching.score_track(
+            wanted, track("Amami amami", "Celentano Mina Fan Club Orchestra")).accepted)
+
+    def test_alternative_titles_and_bonus_tracks(self):
+        both = song("Una bambolina che fa no, no, no...|La poupee qui fait non", "Michel")
+        self.assertTrue(matching.score_track(
+            both, track("La poupee qui fait non", "Michel")).accepted)
+        self.assertTrue(matching.score_track(
+            song("Hey miss Payne", "Chequers"),
+            track("Hey Miss Payne - Bonus Track", "Chequers")).accepted)
+
     def test_studio_version_beats_live(self):
         results = [track("Volare - Live", "Domenico Modugno", "live"),
                    track("Volare", "Domenico Modugno", "studio")]

@@ -4,6 +4,7 @@ import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from itertools import combinations
 from typing import Any
 
 from .charts import Song
@@ -18,7 +19,7 @@ _IMITATIONS = re.compile(r"\b(karaoke|tribute|made famous|in the style of|cover)
 _VARIANTS = re.compile(r"\b(live|remix|instrumental|strumentale|dal vivo)\b", re.I)
 _SUFFIX = re.compile(
     r"\s+-\s+.*\b(remaster\w*|version|versione|mix|edit|mono|stereo|live|from|dal film|"
-    r"feat|radio|original|\d{4})\b.*$", re.I)
+    r"feat|radio|original|bonus|\d{4})\b.*$", re.I)
 
 
 def normalize(value: str) -> str:
@@ -42,7 +43,7 @@ def _base_title(name: str) -> str:
 
 def title_variants(song: Song) -> list[str]:
     """The chart title, its parts for double A-sides, then original titles."""
-    parts = song.title.split("/") if "/" in song.title else []
+    parts = re.split(r"[/|]", song.title) if re.search(r"[/|]", song.title) else []
     variants = [song.title, *parts, *song.originals]
     return list(dict.fromkeys(v.strip() for v in variants if v.strip()))
 
@@ -55,7 +56,13 @@ def artist_variants(artist: str) -> list[str]:
 def _artist_similarity(wanted: str, found: str) -> float:
     a, b = normalize(wanted), normalize(found)
     score = _ratio(a, b)
-    short, long = sorted((a.split(), b.split()), key=len)
+    words = a.split()
+    joined = b.replace(" ", "")
+    # Duos listed under one made-up name: "Mina / Adriano Celentano" -> "MINACELENTANO"
+    if len(words) > 1 and any("".join(pick) == joined for size in range(2, len(words) + 1)
+                              for pick in combinations(words, size)):
+        score = max(score, 0.9)
+    short, long = sorted((words, b.split()), key=len)
     # "Celentano" / "Adriano Celentano", "Marino Marini" / "Marino Marini Quartet"
     if short and (len(short) > 1 and set(short) <= set(long)
                   or len(short) == 1 and len(short[0]) >= 5 and short[0] == long[-1]):

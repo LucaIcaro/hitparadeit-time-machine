@@ -2,7 +2,8 @@
 
 Keeps Spotify playlists of what Italy listened to in this week 10, 20, 30, 40, 50, 60
 and 70 years ago, from the weekly charts of [hitparadeitalia.it](https://hitparadeitalia.it/).
-The playlists are called `Italian top music N years ago` and hold the top 20.
+The playlists are called `Italian top music N years ago` and hold the top 50 of that
+week's chart, or the whole chart when it is shorter (the 1980s-2000s charts have 20).
 
 Weekly charts start in 1959, so the "70 years ago" playlist begins in 2029.
 Needs Python 3.10+ and nothing else.
@@ -25,7 +26,7 @@ Needs Python 3.10+ and nothing else.
     python3 -m timemachine match                    # search, change nothing
     python3 -m timemachine sync                     # create or update playlists
 
-`--date 2027-03-06` pretends it is another day; `--limit 50` makes longer playlists.
+`--date 2027-03-06` pretends it is another day; `--limit 20` makes shorter playlists.
 `sync` overwrites the content of your playlists with those names.
 
 Songs not found are listed in `data/missing.csv`. To correct one, add it to
