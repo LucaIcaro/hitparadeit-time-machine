@@ -1,7 +1,6 @@
 """Find, download (once) and parse HitParadeItalia's weekly singles charts."""
 import datetime as dt
 import html
-import os
 import re
 import time
 import urllib.error
@@ -13,6 +12,7 @@ from pathlib import Path
 from typing import TypeVar
 
 from . import net
+from .fsutil import write_atomic
 
 SITE = "https://hitparadeitalia.it/"
 HOSTS = ("hitparadeitalia.it", "www.hitparadeitalia.it")
@@ -37,7 +37,6 @@ class Song:
     title: str
     artist: str
     originals: tuple[str, ...] = ()  # alternative titles given in parentheses
-    youtube_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -93,15 +92,13 @@ def _strip_parentheses(value: str) -> tuple[str, list[str]]:
         value = re.sub(r"\([^()]*\)", " ", value)
 
 
-def _song(rank: int, title: str, artist: str, fragment: str = "") -> Song:
+def _song(rank: int, title: str, artist: str) -> Song:
     title, originals = _strip_parentheses(title)
-    video = re.search(r"(?:youtube\.com/watch\?v=|youtu\.be/)([\w-]{11})", fragment)
-    return Song(rank, title, _strip_parentheses(artist)[0], tuple(originals),
-                video.group(1) if video else "")
+    return Song(rank, title, _strip_parentheses(artist)[0], tuple(originals))
 
 
 def _parse_cards(page: str) -> list[Song]:
-    """One card per song (1959-1982 and 2018 onwards)."""
+    """The newer pages: one card per song."""
     songs: list[Song] = []
     for card in re.split(r"<div class=['\"]?chart-row['\"]?>", page)[1:]:
         title = re.search(r"brano-dettagli-titolo['\"]?>(.*?)</span>", card, re.S)
@@ -109,12 +106,12 @@ def _parse_cards(page: str) -> list[Song]:
         if not title or not artist:
             raise ChartError(f"unreadable entry {len(songs) + 1}")
         songs.append(_song(len(songs) + 1, _text(title.group(1)),
-                           _text(artist.group(1)), card))
+                           _text(artist.group(1))))
     return songs
 
 
 def _parse_table(page: str) -> list[Song]:
-    """One table row per song: position, previous, title, artist (1983-2017)."""
+    """The older pages: one table row per song (position, previous, title, artist)."""
     songs: list[Song] = []
     for row in re.split(r"<tr\b[^>]*>", page):
         cells = re.split(r"<td\b[^>]*>", row.split("</tr>")[0])[1:]
@@ -153,7 +150,7 @@ def _download(path: str) -> tuple[int, bytes]:
 class Charts:
     def __init__(self, cache_dir: Path, delay: float = FETCH_DELAY,
                  download: Callable[[str], tuple[int, bytes]] = _download) -> None:
-        self.cache = Path(cache_dir)
+        self.cache = cache_dir
         self.delay = delay
         self._fetch = download
         self._blocked = False
@@ -165,10 +162,7 @@ class Charts:
             return parse(decode(target.read_bytes()))
         content = self._download(path)
         result = parse(decode(content))
-        target.parent.mkdir(parents=True, exist_ok=True)
-        temporary = target.with_name(target.name + ".tmp")
-        temporary.write_bytes(content)
-        os.replace(temporary, target)
+        write_atomic(target, content)
         return result
 
     def _download(self, path: str) -> bytes:

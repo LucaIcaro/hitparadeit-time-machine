@@ -6,6 +6,7 @@ from collections.abc import Collection
 from typing import IO, Any
 
 MAX_BYTES = 5_000_000
+TIMEOUT = 30  # seconds
 Response = tuple[int, dict[str, str], bytes]  # status, lower-case headers, body
 
 
@@ -24,12 +25,12 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def fetch(request: urllib.request.Request, redirect_hosts: Collection[str] = (),
-          timeout: float = 30) -> Response:
+def fetch(request: urllib.request.Request,
+          redirect_hosts: Collection[str] = ()) -> Response:
     """Return any HTTP status without raising; URLError if there is no response."""
     opener = urllib.request.build_opener(_Redirects(redirect_hosts))
     try:
-        response = opener.open(request, timeout=timeout)
+        response = opener.open(request, timeout=TIMEOUT)
     except urllib.error.HTTPError as error:
         response = error
     with response:

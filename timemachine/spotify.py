@@ -1,9 +1,7 @@
 """Minimal Spotify Web API client (authorization code flow)."""
 import base64
 import json
-import os
 import secrets
-import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -14,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from . import net
+from .fsutil import write_atomic
 
 API = "https://api.spotify.com/v1"
 ACCOUNTS = "https://accounts.spotify.com"
@@ -44,7 +43,7 @@ class Spotify:
                  sleep: Callable[[float], None] = time.sleep) -> None:
         self.client_id = client_id
         self.client_secret = client_secret
-        self.token_path = Path(token_path)
+        self.token_path = token_path
         self.redirect_uri = redirect_uri
         self._open = opener
         self._sleep = sleep
@@ -106,7 +105,9 @@ class Spotify:
             ACCOUNTS + "/api/token", data=urllib.parse.urlencode(form).encode(),
             headers={"Authorization": "Basic " + basic,
                      "Content-Type": "application/x-www-form-urlencoded"})
-        status, _, body = self._open(request)
+        status, _, body = self._send(request)
+        if status == 0:
+            raise SpotifyError("Could not reach Spotify. Try again later.")
         if status != 200:
             if b"invalid_grant" in body:
                 raise AuthError("Your Spotify sign-in has expired. Run: "
@@ -126,11 +127,14 @@ class Spotify:
     def _save(self, token: Json) -> None:
         self._token = token
         self.token_path.parent.mkdir(parents=True, exist_ok=True)
-        # mkstemp files are private to the user; replacing is all or nothing.
-        descriptor, temporary = tempfile.mkstemp(dir=self.token_path.parent)
-        with os.fdopen(descriptor, "w") as handle:
-            json.dump(token, handle)
-        os.replace(temporary, self.token_path)
+        write_atomic(self.token_path, json.dumps(token).encode())
+
+    def _send(self, request: urllib.request.Request) -> net.Response:
+        """Status 0 stands for "no answer" (network down, timeout)."""
+        try:
+            return self._open(request)
+        except (urllib.error.URLError, TimeoutError):
+            return 0, {}, b""
 
     def _load(self) -> Json:
         if self._token is None:
@@ -159,10 +163,7 @@ class Spotify:
             request = urllib.request.Request(url, data=data, method=method, headers={
                 "Authorization": "Bearer " + self._access_token(),
                 "Content-Type": "application/json"})
-            try:
-                status, headers, raw = self._open(request)
-            except (urllib.error.URLError, TimeoutError) as error:
-                status, headers, raw = 0, {}, str(error).encode()
+            status, headers, raw = self._send(request)
             if 200 <= status < 300:
                 result: Json = json.loads(raw) if raw.strip() else {}
                 return result

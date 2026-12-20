@@ -35,7 +35,6 @@ def temp(test):
 def card_page(count=12):
     return "".join(
         f"<li><div class=chart-row><span class=brano-dettagli-titolo>T{i} (Orig)</span>"
-        "<a href=https://www.youtube.com/watch?v=abcdefghijk></a>"
         "<span class=brano-dettagli-artista>A</span></div></li>" for i in range(count))
 
 
@@ -49,8 +48,7 @@ def table_page(count=12):
 class ChartTests(unittest.TestCase):
     def test_both_layouts(self):
         cards, table = charts.parse_chart(card_page()), charts.parse_chart(table_page())
-        self.assertEqual((cards[0].title, cards[0].originals, cards[0].youtube_id),
-                         ("T0", ("Orig",), "abcdefghijk"))
+        self.assertEqual((cards[0].title, cards[0].originals), ("T0", ("Orig",)))
         self.assertEqual((table[-1].rank, table[-1].title, table[-1].artist),
                          (12, "Titolo 12", "A / B"))
 
@@ -351,9 +349,7 @@ class CommandTests(unittest.TestCase):
 
 class ClientTests(unittest.TestCase):
     def client(self, responses):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        path = Path(directory.name) / "token.json"
+        path = temp(self) / "token.json"
         path.write_text(json.dumps({"access_token": "a", "refresh_token": "r",
                                     "expires_at": 9e12, "signed_in_at": 5}))
         self.sent, self.slept = [], []
@@ -386,6 +382,17 @@ class ClientTests(unittest.TestCase):
         api.me()
         self.assertEqual(self.slept, [3])
         with self.assertRaises(spotify.RateLimited):
+            api.me()
+
+    def test_network_failure_while_refreshing_is_a_clean_error(self):
+        def opener(request):
+            if "/api/token" in request.full_url:
+                raise urllib.error.URLError("no route")
+            return 401, {}, b"{}"
+
+        api = self.client([])
+        api._open = opener
+        with self.assertRaisesRegex(spotify.SpotifyError, "reach Spotify"):
             api.me()
 
     def test_expired_sign_in(self):

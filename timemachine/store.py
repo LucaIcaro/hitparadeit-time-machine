@@ -11,8 +11,12 @@ from .matching import Match, normalize
 RETRY_MISSES_AFTER = 30 * 86400  # the catalogue grows: look again after a month
 
 
+def make_key(artist: str, title: str) -> str:
+    return f"{normalize(artist)}|{normalize(title)}"
+
+
 def song_key(song: Song) -> str:
-    return f"{normalize(song.artist)}|{normalize(song.title)}"
+    return make_key(song.artist, song.title)
 
 
 def to_uri(value: str) -> str:
@@ -30,7 +34,7 @@ def load_overrides(path: Path) -> dict[str, str]:
     if not path.exists():
         return {}
     with path.open(newline="", encoding="utf-8-sig") as handle:
-        return {f"{normalize(row['artist'])}|{normalize(row['title'])}": to_uri(row["uri"])
+        return {make_key(row["artist"], row["title"]): to_uri(row["uri"])
                 for row in csv.DictReader(handle) if (row.get("uri") or "").strip()}
 
 
