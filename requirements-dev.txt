@@ -1,0 +1,3 @@
+# Tools for development and CI only. The program itself has no dependencies.
+ruff==0.17.8
+mypy==2.5.0

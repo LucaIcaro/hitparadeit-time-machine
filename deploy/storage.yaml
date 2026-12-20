@@ -1,0 +1,40 @@
+# One folder on the server's data disk, kept when anything is deleted.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: hitparade-local
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Retain
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: hitparade-data
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: hitparade-local
+  local:
+    path: /mnt/data/hitparade
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: node-role.kubernetes.io/control-plane
+              operator: Exists
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data
+  namespace: hitparade
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: hitparade-local
+  volumeName: hitparade-data
+  resources:
+    requests:
+      storage: 1Gi
