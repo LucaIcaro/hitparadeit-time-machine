@@ -216,6 +216,30 @@ class SyncTests(unittest.TestCase):
             sync.match_songs([song()], search, self.store, {})
         self.assertEqual(len(calls), 2 * first)
 
+    def test_playlist_follows_the_chart_order_and_reorders(self):
+        def search(query):
+            title = query.split('"')[1] if query.startswith("track:") else query
+            if "Nowhere" in title:
+                return []
+            return [track(title, "A", f"uri:{title}")]
+
+        chart = [charts.Song(i, name, "A") for i, name in
+                 enumerate(["Alpha one", "Nowhere two", "Gamma three", "Alpha one"], 1)]
+        api = FakeSpotify()
+        publisher = sync.Publisher(api, self.store)
+        later = [charts.Song(i, name, "A") for i, name in
+                 enumerate(["Gamma three", "Alpha one", "Delta four"], 1)]
+        for songs in (chart, later):
+            result = sync.match_songs(songs, search, self.store, {})
+            publisher.publish(10, dt.date(2016, 12, 17), result)
+            if songs is chart:
+                # The gap is skipped and the repeated song appears once, at its best rank.
+                self.assertEqual(api.items["new"], ["uri:Alpha one", "uri:Gamma three"])
+        # Next week's chart reorders the same playlist.
+        self.assertEqual(api.items["new"],
+                         ["uri:Gamma three", "uri:Alpha one", "uri:Delta four"])
+        self.assertEqual(api.created, 1)
+
     def test_few_matches_leave_the_playlist_alone(self):
         api = FakeSpotify()
         result = sync.Result(3, ["a"], missing=[(song(), None)] * 2)
