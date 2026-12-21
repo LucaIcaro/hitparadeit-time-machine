@@ -61,7 +61,7 @@ pushed, and `deploy.sh` installs a version only after checking its signed proven
 
     sudo bash deploy/prepare-storage.sh        # once: the data folder
     deploy/create-secret.sh                    # from .env
-    deploy/deploy.sh v0.1.0                    # prints the image it installed
+    GH=/path/to/gh deploy/deploy.sh v0.1.0     # GitHub CLI 2.49+; checks the signature first
     deploy/login.sh ghcr.io/...@sha256:...     # sign in to Spotify inside the cluster
     kubectl -n hitparade create job --from=cronjob/weekly-update first-run
 
