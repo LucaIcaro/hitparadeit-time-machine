@@ -331,7 +331,9 @@ class CommandTests(unittest.TestCase):
         code, sent = self.run_sync(temp(self), api)
         self.assertEqual((code, api.created, len(api.items["new"])), (1, 1, 12))
         self.assertIn("30 years ago", sent[0][0])
-        self.assertIn("160 days", sent[1][0])
+        self.assertIn("40 years ago (", sent[1][0])
+        self.assertIn("12/12 songs", sent[1][0])
+        self.assertIn("160 days", sent[2][0])
 
     def test_expired_sign_in_is_notified(self):
         api = self.api()

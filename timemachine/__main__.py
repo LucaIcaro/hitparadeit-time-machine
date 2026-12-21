@@ -91,7 +91,7 @@ def update(args: argparse.Namespace, source: charts.Charts, notify: Notifier) ->
     publisher = sync.Publisher(api, memory, public=not args.private)
     missing: list[list[Any]] = []
     problems: list[str] = []
-    done = 0
+    summary: list[str] = []
 
     def problem(years_ago: int, reason: object) -> None:
         problems.append(f"{years_ago} years ago: {reason}")
@@ -117,7 +117,8 @@ def update(args: argparse.Namespace, source: charts.Charts, notify: Notifier) ->
             except (charts.ChartError, spotify.SpotifyError) as error:
                 problem(years_ago, error)
                 continue
-            done += 1
+            summary.append(f"{years_ago} years ago ({chart.date:%d/%m/%Y}): "
+                           f"{result.found}/{result.total} songs")
             print(line, flush=True)
             if args.verbose:
                 for song, match in result.matched:
@@ -134,8 +135,8 @@ def update(args: argparse.Namespace, source: charts.Charts, notify: Notifier) ->
     if args.command == "sync":
         if problems:
             notify("Some playlists were not updated.\n" + "\n".join(problems), urgent=True)
-        else:
-            notify(f"{done} playlists updated, {len(missing)} songs not found.")
+        if summary:
+            notify(f"{len(summary)} playlists updated:\n" + "\n".join(summary))
         if age >= spotify.WARN_AFTER_DAYS:
             notify(f"The Spotify sign-in is {age} days old and ends after about 180. "
                    "Sign in again soon.", urgent=True)
