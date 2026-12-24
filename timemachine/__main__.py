@@ -9,8 +9,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from . import charts, spotify, store, sync
+from . import charts, matching, spotify, store, sync, youtube
 from .notify import Notifier
+from .service import AuthError, QuotaExceeded, RateLimited, ServiceError
 
 ROOT = Path(__file__).resolve().parent.parent
 DECADES = [10, 20, 30, 40, 50, 60, 70]
@@ -48,15 +49,23 @@ def parse_years_ago(text: str) -> list[int]:
     return values
 
 
-def client(data: Path) -> spotify.Spotify:
-    client_id = os.environ.get("SPOTIFY_CLIENT_ID")
-    secret = os.environ.get("SPOTIFY_CLIENT_SECRET")
+def client(args: argparse.Namespace) -> spotify.Spotify | youtube.YouTube:
+    prefix = args.service.upper()
+    client_id = os.environ.get(f"{prefix}_CLIENT_ID")
+    secret = os.environ.get(f"{prefix}_CLIENT_SECRET")
     if not client_id or not secret:
-        raise spotify.AuthError("Set SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET "
-                                "(see README).")
-    return spotify.Spotify(client_id, secret, data / "token.json",
+        raise AuthError(f"Set {prefix}_CLIENT_ID and {prefix}_CLIENT_SECRET "
+                        "(see README).")
+    if args.service == "youtube":
+        return youtube.YouTube(client_id, secret, args.data / "youtube-token.json")
+    return spotify.Spotify(client_id, secret, args.data / "token.json",
                            os.environ.get("SPOTIFY_REDIRECT_URI",
                                           spotify.DEFAULT_REDIRECT))
+
+
+def latest_saturday(today: dt.date) -> dt.date:
+    """Charts are dated on Saturdays. A daily job must not move on in midweek."""
+    return today - dt.timedelta(days=(today.weekday() - 5) % 7)
 
 
 def write_missing(path: Path, rows: list[list[Any]]) -> None:
@@ -84,13 +93,18 @@ def show_charts(args: argparse.Namespace, source: charts.Charts) -> int:
 
 def update(args: argparse.Namespace, source: charts.Charts, notify: Notifier) -> int:
     """Match every decade and, for `sync`, write the playlists."""
-    api = client(args.data)
+    api = client(args)
     age = api.sign_in_age_days()
-    overrides = store.load_overrides(args.data / "overrides.csv")
-    memory = store.Store(args.data / "state.db")
+    on_youtube = args.service == "youtube"
+    suffix = "-youtube" if on_youtube else ""
+    overrides = store.load_overrides(args.data / f"overrides{suffix}.csv",
+                                     youtube.video_id if on_youtube else store.to_uri)
+    memory = store.Store(args.data / ("youtube.db" if on_youtube else "state.db"))
+    make_queries = matching.few_queries if on_youtube else matching.queries
     publisher = sync.Publisher(api, memory, public=not args.private)
     missing: list[list[Any]] = []
     problems: list[str] = []
+    paused: list[str] = []
     summary: list[str] = []
 
     def problem(years_ago: int, reason: object) -> None:
@@ -101,43 +115,58 @@ def update(args: argparse.Namespace, source: charts.Charts, notify: Notifier) ->
         for years_ago in args.years_ago:
             try:
                 chart = source.chart_for(charts.years_before(args.date, years_ago))
-                result = sync.match_songs(chart.songs[:args.limit], api.search_tracks,
-                                          memory, overrides, args.retry_misses)
+                songs = chart.songs[:args.limit]
+                if isinstance(api, youtube.YouTube):
+                    sync.forget_unplayable(songs, memory, api.playable)
+                result = sync.match_songs(songs, api.search_tracks, memory, overrides,
+                                          args.retry_misses, make_queries)
                 line = (f"{years_ago} years ago ({chart.date:%d/%m/%Y}): "
                         f"{result.found}/{result.total} found")
+                changed = False
                 if args.command == "sync":
-                    url = publisher.publish(years_ago, chart.date, result)
-                    if url is None:
+                    published = publisher.publish(years_ago, chart.date, result)
+                    if published is None:
                         problem(years_ago, f"only {result.found} of {result.total} songs "
                                            "found, playlist left unchanged")
                     else:
-                        line += f"  {url}"
-            except (spotify.AuthError, spotify.RateLimited):
+                        changed = published.changed
+                        line += f"  {published.url}" + ("" if changed else "  (no change)")
+            except (AuthError, RateLimited):
                 raise  # the other decades would fail the same way
-            except (charts.ChartError, spotify.SpotifyError) as error:
+            except QuotaExceeded as pause:
+                # Searches and changes are counted apart: another decade may still work.
+                paused.append(f"{years_ago} years ago")
+                print(f"{years_ago} years ago: {pause}, continues tomorrow", flush=True)
+                continue
+            except (charts.ChartError, ServiceError) as error:
                 problem(years_ago, error)
                 continue
-            summary.append(f"{years_ago} years ago ({chart.date:%d/%m/%Y}): "
-                           f"{result.found}/{result.total} songs")
+            if changed:
+                summary.append(f"{years_ago} years ago ({chart.date:%d/%m/%Y}): "
+                               f"{result.found}/{result.total} songs")
             print(line, flush=True)
             if args.verbose:
                 for song, match in result.matched:
                     print(f"  {match.score:.2f} {song.artist} - {song.title}"
-                          f"  ->  {match.artist} - {match.name}")
+                          f"  ->  {match.artist} - {match.name}  [{match.uri}]")
             for song, closest in result.missing:
                 near = [closest.artist, closest.name, closest.uri] if closest else [""] * 3
                 missing.append([years_ago, chart.date, song.rank, song.artist,
                                 song.title, *near])
     finally:
         memory.close()
-        write_missing(args.data / "missing.csv", missing)
+        write_missing(args.data / f"missing{suffix}.csv", missing)
 
     if args.command == "sync":
+        on = " on YouTube" if on_youtube else ""
         if problems:
-            notify("Some playlists were not updated.\n" + "\n".join(problems), urgent=True)
+            notify(f"Some playlists were not updated{on}.\n" + "\n".join(problems),
+                   urgent=True)
         if summary:
-            notify(f"{len(summary)} playlists updated:\n" + "\n".join(summary))
-        if age >= spotify.WARN_AFTER_DAYS:
+            later = "\nContinues tomorrow: " + ", ".join(paused) if paused else ""
+            notify(f"{len(summary)} playlists updated{on}:\n" + "\n".join(summary) + later)
+        # A YouTube sign-in does not end as long as it is used.
+        if not on_youtube and age >= spotify.WARN_AFTER_DAYS:
             notify(f"The Spotify sign-in is {age} days old and ends after about 180. "
                    "Sign in again soon.", urgent=True)
     return 1 if problems else 0
@@ -145,9 +174,16 @@ def update(args: argparse.Namespace, source: charts.Charts, notify: Notifier) ->
 
 def run(args: argparse.Namespace, notify: Notifier) -> int:
     if args.command == "login":
-        client(args.data).login(manual=args.manual)
+        api = client(args)
+        if isinstance(api, youtube.YouTube):
+            api.login()
+        else:
+            api.login(manual=args.manual)
         print("Signed in.")
         return 0
+    if args.date is None:
+        today = dt.date.today()
+        args.date = latest_saturday(today) if args.service == "youtube" else today
     available = [n for n in args.years_ago
                  if charts.years_before(args.date, n).year >= charts.FIRST_YEAR]
     for years_ago in set(args.years_ago) - set(available):
@@ -166,16 +202,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--data", type=Path, default=ROOT / "data",
                         help="directory for cache, sign-in, state and reports")
     commands = parser.add_subparsers(dest="command", required=True)
-    login = commands.add_parser("login", help="sign in to Spotify")
+    login = commands.add_parser("login", help="sign in to Spotify or YouTube")
     login.add_argument("--manual", action="store_true",
-                       help="paste the redirect address (for SSH/headless use)")
-    for name, text in (("chart", "show the charts, no Spotify"),
+                       help="Spotify: paste the redirect address (for SSH/headless use)")
+    for name, text in (("chart", "show the charts, search nothing"),
                        ("match", "search the songs, change no playlist"),
                        ("sync", "search, then create or update the playlists")):
         command = commands.add_parser(name, help=text)
         command.add_argument("--years-ago", type=parse_years_ago, default=DECADES)
         command.add_argument("--date", type=dt.date.fromisoformat,
-                             default=dt.date.today(), help="pretend today is this day")
+                             default=None, help="pretend today is this day")
         command.add_argument("--limit", type=int, default=50,
                              help="most songs per playlist (a shorter chart gives fewer)")
         if name != "chart":
@@ -184,24 +220,29 @@ def build_parser() -> argparse.ArgumentParser:
                                  help="show which track each song was matched to")
             command.add_argument("--private", action="store_true",
                                  help="make newly created playlists private")
+    for command in (login, *(commands.choices[name] for name in ("match", "sync"))):
+        command.add_argument("--service", choices=("spotify", "youtube"),
+                             default="spotify")
+    commands.choices["chart"].set_defaults(service="spotify")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     load_env(ROOT / ".env")
+    job = "YouTube update" if args.service == "youtube" else "weekly update"
     notify = Notifier(os.environ.get("NTFY_URL") if args.command == "sync" else None)
     try:
         return run(args, notify)
-    except (spotify.SpotifyError, AlreadyRunning) as error:
+    except (ServiceError, AlreadyRunning) as error:
         print(f"Error: {error}", file=sys.stderr)
-        notify(f"The weekly update failed: {error}", urgent=True)
+        notify(f"The {job} failed: {error}", urgent=True)
         return 2
     except KeyboardInterrupt:
         return 130
     except Exception as error:
         # Details go to the log only; the notification names the kind of error.
-        notify(f"The weekly update crashed: {type(error).__name__}", urgent=True)
+        notify(f"The {job} crashed: {type(error).__name__}", urgent=True)
         raise
 
 

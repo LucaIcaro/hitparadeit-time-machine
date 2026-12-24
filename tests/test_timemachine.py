@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from timemachine import __main__ as cli
-from timemachine import charts, matching, net, notify, spotify, store, sync
+from timemachine import charts, matching, net, notify, service, spotify, store, sync
 
 
 def track(name, artist, uri="spotify:track:1", album=""):
@@ -158,21 +158,21 @@ class FakeSpotify:
     def __init__(self, playlists=()):
         self.lists, self.created, self.items = list(playlists), 0, {}
 
-    def me(self):
-        return {"id": "me"}
+    def own_playlists(self):
+        return self.lists
 
-    def my_playlists(self):
-        return iter(self.lists)
+    def playlist_url(self, playlist_id):
+        return f"https://list/{playlist_id}"
 
     def create_playlist(self, name, description, public):
         self.created += 1
-        made = {"id": "new", "name": name, "owner": {"id": "me"},
-                "external_urls": {"spotify": "u"}}
+        made = {"id": "new", "name": name}
         self.lists.append(made)
         return made
 
     def replace_items(self, playlist_id, uris):
         self.items[playlist_id] = uris
+        return True
 
     def set_description(self, playlist_id, description):
         self.description = description
@@ -337,7 +337,7 @@ class CommandTests(unittest.TestCase):
 
     def test_expired_sign_in_is_notified(self):
         api = self.api()
-        api.search_tracks = mock.Mock(side_effect=spotify.AuthError("sign in again"))
+        api.search_tracks = mock.Mock(side_effect=service.AuthError("sign in again"))
         code, sent = self.run_sync(temp(self), api)
         self.assertEqual((code, sent[-1]),
                          (2, ("The weekly update failed: sign in again", True)))
@@ -374,7 +374,7 @@ class ClientTests(unittest.TestCase):
 
     def test_token_errors_hide_the_response(self):
         api = self.client([(401, {}, {}), (500, {}, {"detail": "private"})])
-        with self.assertRaises(spotify.AuthError) as caught:
+        with self.assertRaises(service.AuthError) as caught:
             api.me()
         self.assertNotIn("private", str(caught.exception))
 
@@ -383,7 +383,7 @@ class ClientTests(unittest.TestCase):
                            (429, {"retry-after": "3600"}, {})])
         api.me()
         self.assertEqual(self.slept, [3])
-        with self.assertRaises(spotify.RateLimited):
+        with self.assertRaises(service.RateLimited):
             api.me()
 
     def test_network_failure_while_refreshing_is_a_clean_error(self):
@@ -394,17 +394,17 @@ class ClientTests(unittest.TestCase):
 
         api = self.client([])
         api._open = opener
-        with self.assertRaisesRegex(spotify.SpotifyError, "reach Spotify"):
+        with self.assertRaisesRegex(service.ServiceError, "reach Spotify"):
             api.me()
 
     def test_expired_sign_in(self):
         api = self.client([(401, {}, {}), (400, {}, {"error": "invalid_grant"})])
-        with self.assertRaisesRegex(spotify.AuthError, "login"):
+        with self.assertRaisesRegex(service.AuthError, "login"):
             api.me()
 
     def test_manual_login_checks_state(self):
         api = self.client([])
-        with self.assertRaises(spotify.AuthError):
+        with self.assertRaises(service.AuthError):
             api.login(manual=True, output=lambda *_: None,
                       prompt=lambda _: "http://127.0.0.1:8888/callback?code=c&state=bad")
 

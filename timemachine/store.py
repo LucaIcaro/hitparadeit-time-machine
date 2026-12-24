@@ -3,6 +3,7 @@ import csv
 import re
 import sqlite3
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from .charts import Song
@@ -30,11 +31,12 @@ def to_uri(value: str) -> str:
     return "spotify:track:" + found.group(1)
 
 
-def load_overrides(path: Path) -> dict[str, str]:
+def load_overrides(path: Path,
+                   parse: Callable[[str], str] = to_uri) -> dict[str, str]:
     if not path.exists():
         return {}
     with path.open(newline="", encoding="utf-8-sig") as handle:
-        return {make_key(row["artist"], row["title"]): to_uri(row["uri"])
+        return {make_key(row["artist"], row["title"]): parse(row["uri"])
                 for row in csv.DictReader(handle) if (row.get("uri") or "").strip()}
 
 
@@ -67,6 +69,10 @@ class Store:
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO matches VALUES (?,?,?,?,?,?,?)",
                             (key, *values, time.time()))
+
+    def forget_match(self, key: str) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM matches WHERE key = ?", (key,))
 
     def get_playlist_id(self, years_ago: int) -> str | None:
         row = self.db.execute("SELECT id FROM playlists WHERE years_ago = ?",

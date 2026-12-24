@@ -2,11 +2,10 @@
 import datetime as dt
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 from .charts import Song
-from .matching import Match, find_track
-from .spotify import Spotify
+from .matching import Match, find_track, queries
 from .store import Store, song_key
 
 NAME = "Italian top music {years_ago} years ago"
@@ -29,7 +28,8 @@ class Result:
 
 def match_songs(songs: list[Song], search: Callable[[str], list[dict[str, Any]]],
                 store: Store, overrides: dict[str, str],
-                retry_misses: bool = False) -> Result:
+                retry_misses: bool = False,
+                make_queries: Callable[[Song], list[str]] = queries) -> Result:
     result = Result(len(songs))
     for song in songs:
         key = song_key(song)
@@ -41,7 +41,7 @@ def match_songs(songs: list[Song], search: Callable[[str], list[dict[str, Any]]]
             continue
         cached, match = store.get_match(key)
         if not cached or (retry_misses and not (match and match.accepted)):
-            match = find_track(song, search)
+            match = find_track(song, search, make_queries)
             store.put_match(key, match)
         if match and match.accepted:
             result.uris.append(match.uri)
@@ -52,9 +52,39 @@ def match_songs(songs: list[Song], search: Callable[[str], list[dict[str, Any]]]
     return result
 
 
+def forget_unplayable(songs: list[Song], store: Store,
+                      playable: Callable[[list[str]], set[str]]) -> None:
+    """Videos get deleted or blocked: drop those matches, so they are searched again."""
+    known = {}
+    for key in {song_key(song) for song in songs}:
+        _, match = store.get_match(key)
+        if match and match.accepted:
+            known[key] = match.uri
+    if known:
+        alive = playable(sorted(set(known.values())))
+        for key, uri in known.items():
+            if uri not in alive:
+                store.forget_match(key)
+
+
+class PlaylistApi(Protocol):
+    def own_playlists(self) -> list[dict[str, Any]]: ...
+    def playlist_url(self, playlist_id: str) -> str: ...
+    def create_playlist(self, name: str, description: str,
+                        public: bool) -> dict[str, Any]: ...
+    def replace_items(self, playlist_id: str, uris: list[str]) -> bool: ...
+    def set_description(self, playlist_id: str, description: str) -> None: ...
+
+
+@dataclass
+class Published:
+    url: str
+    changed: bool
+
+
 class Publisher:
-    def __init__(self, spotify: Spotify, store: Store, public: bool = True) -> None:
-        self.spotify = spotify
+    def __init__(self, api: PlaylistApi, store: Store, public: bool = True) -> None:
+        self.api = api
         self.store = store
         self.public = public
         self._existing: dict[str, dict[str, Any]] | None = None
@@ -62,13 +92,11 @@ class Publisher:
     def existing(self) -> dict[str, dict[str, Any]]:
         """The user's own playlists, fetched once: {id: playlist}."""
         if self._existing is None:
-            user = self.spotify.me()["id"]
-            self._existing = {p["id"]: p for p in self.spotify.my_playlists()
-                              if p["owner"]["id"] == user}
+            self._existing = {p["id"]: p for p in self.api.own_playlists()}
         return self._existing
 
-    def publish(self, years_ago: int, date: dt.date, result: Result) -> str | None:
-        """Create or overwrite the playlist. Returns its URL, or None."""
+    def publish(self, years_ago: int, date: dt.date, result: Result) -> Published | None:
+        """Create or overwrite the playlist. None if it was left alone."""
         if not result.uris or result.found * 2 < result.total:
             return None  # something is wrong: keep last week's songs
         name = NAME.format(years_ago=years_ago)
@@ -78,10 +106,10 @@ class Publisher:
         playlist = existing.get(self.store.get_playlist_id(years_ago) or "") or next(
             (p for p in existing.values() if p["name"] == name), None)
         if playlist is None:
-            playlist = self.spotify.create_playlist(name, description, self.public)
+            playlist = self.api.create_playlist(name, description, self.public)
             existing[playlist["id"]] = playlist
         # Saved before filling, so a failure here does not cause a duplicate later.
         self.store.put_playlist(years_ago, playlist["id"])
-        self.spotify.replace_items(playlist["id"], result.uris)
-        self.spotify.set_description(playlist["id"], description)
-        return str(playlist["external_urls"]["spotify"])
+        changed = self.api.replace_items(playlist["id"], result.uris)
+        self.api.set_description(playlist["id"], description)
+        return Published(self.api.playlist_url(playlist["id"]), changed)

@@ -44,3 +44,51 @@ spec:
           volumes:
             - name: data
               persistentVolumeClaim: {claimName: data}
+---
+# Continues where the allowance ran out the day before; most days it changes nothing.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: youtube-update
+  namespace: hitparade
+spec:
+  schedule: "17 10 * * *"  # daily, after YouTube renews its daily allowance (about 09:00)
+  timeZone: Europe/Rome
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 43200
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0  # never retry by itself: it would repeat requests to the site
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels: {app: hitparade}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: sync
+              image: IMAGE_PLACEHOLDER  # deploy.sh puts the verified digest here
+              args: ["sync", "--service", "youtube"]
+              envFrom:
+                - secretRef: {name: hitparade-env}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              resources:
+                requests: {cpu: 50m, memory: 64Mi}
+                limits: {cpu: 500m, memory: 256Mi}
+              volumeMounts:
+                - {name: data, mountPath: /data}
+          volumes:
+            - name: data
+              persistentVolumeClaim: {claimName: data}

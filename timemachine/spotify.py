@@ -1,9 +1,7 @@
 """Minimal Spotify Web API client (authorization code flow)."""
 import base64
-import json
 import secrets
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator
@@ -12,42 +10,25 @@ from pathlib import Path
 from typing import Any
 
 from . import net
-from .fsutil import write_atomic
+from .service import AuthError, Client, Json
 
-API = "https://api.spotify.com/v1"
 ACCOUNTS = "https://accounts.spotify.com"
 SCOPE = "playlist-read-private playlist-modify-public playlist-modify-private"
 DEFAULT_REDIRECT = "http://127.0.0.1:8888/callback"
-MAX_WAIT = 90  # longest rate-limit pause we sit through, in seconds
 WARN_AFTER_DAYS = 150  # Spotify ends a sign-in after six months
 
-Json = dict[str, Any]
 
+class Spotify(Client):
+    name = "Spotify"
+    api = "https://api.spotify.com/v1"
+    login_command = "python3 -m timemachine login"
 
-class SpotifyError(Exception):
-    pass
-
-
-class AuthError(SpotifyError):
-    pass
-
-
-class RateLimited(SpotifyError):
-    pass
-
-
-class Spotify:
     def __init__(self, client_id: str, client_secret: str, token_path: Path,
                  redirect_uri: str = DEFAULT_REDIRECT,
                  opener: Callable[[urllib.request.Request], net.Response] = net.fetch,
                  sleep: Callable[[float], None] = time.sleep) -> None:
-        self.client_id = client_id
-        self.client_secret = client_secret
-        self.token_path = token_path
+        super().__init__(client_id, client_secret, token_path, opener, sleep)
         self.redirect_uri = redirect_uri
-        self._open = opener
-        self._sleep = sleep
-        self._token: Json | None = None
 
     # --- sign-in -------------------------------------------------------
     def authorize_url(self, state: str) -> str:
@@ -98,92 +79,15 @@ class Spotify:
                 server.handle_request()
         return received[0]
 
-    def _request_token(self, form: dict[str, str]) -> None:
+    def _token_request(self, form: dict[str, str]) -> urllib.request.Request:
         basic = base64.b64encode(
             f"{self.client_id}:{self.client_secret}".encode()).decode()
-        request = urllib.request.Request(
+        return urllib.request.Request(
             ACCOUNTS + "/api/token", data=urllib.parse.urlencode(form).encode(),
             headers={"Authorization": "Basic " + basic,
                      "Content-Type": "application/x-www-form-urlencoded"})
-        status, _, body = self._send(request)
-        if status == 0:
-            raise SpotifyError("Could not reach Spotify. Try again later.")
-        if status != 200:
-            if b"invalid_grant" in body:
-                raise AuthError("Your Spotify sign-in has expired. Run: "
-                                "python3 -m timemachine login")
-            # The body is left out on purpose: it has no place in a log.
-            raise AuthError(f"Token request failed ({status})")
-        token: Json = json.loads(body)
-        token["expires_at"] = time.time() + token.get("expires_in", 3600) - 60
-        # Spotify does not always send a new refresh token: keep the old one.
-        if form["grant_type"] == "refresh_token" and self._token:
-            token.setdefault("refresh_token", self._token["refresh_token"])
-            token["signed_in_at"] = self._token.get("signed_in_at", 0)
-        else:
-            token["signed_in_at"] = time.time()
-        self._save(token)
-
-    def _save(self, token: Json) -> None:
-        self._token = token
-        self.token_path.parent.mkdir(parents=True, exist_ok=True)
-        write_atomic(self.token_path, json.dumps(token).encode())
-
-    def _send(self, request: urllib.request.Request) -> net.Response:
-        """Status 0 stands for "no answer" (network down, timeout)."""
-        try:
-            return self._open(request)
-        except (urllib.error.URLError, TimeoutError):
-            return 0, {}, b""
-
-    def _load(self) -> Json:
-        if self._token is None:
-            if not self.token_path.exists():
-                raise AuthError("Not signed in. Run: python3 -m timemachine login")
-            self._token = json.loads(self.token_path.read_text())
-        return self._token
-
-    def sign_in_age_days(self) -> int:
-        return int((time.time() - self._load().get("signed_in_at", 0)) / 86400)
-
-    def _access_token(self, force_refresh: bool = False) -> str:
-        token = self._load()
-        if force_refresh or time.time() >= token["expires_at"]:
-            self._request_token({"grant_type": "refresh_token",
-                                 "refresh_token": token["refresh_token"]})
-        return str(self._load()["access_token"])
 
     # --- requests ------------------------------------------------------
-    def call(self, method: str, path: str, params: Json | None = None,
-             body: Json | None = None) -> Json:
-        url = API + path + ("?" + urllib.parse.urlencode(params) if params else "")
-        data = None if body is None else json.dumps(body).encode()
-        refreshed, attempts = False, 0
-        while True:
-            request = urllib.request.Request(url, data=data, method=method, headers={
-                "Authorization": "Bearer " + self._access_token(),
-                "Content-Type": "application/json"})
-            status, headers, raw = self._send(request)
-            if 200 <= status < 300:
-                result: Json = json.loads(raw) if raw.strip() else {}
-                return result
-            attempts += 1
-            if status == 401 and not refreshed:
-                self._access_token(force_refresh=True)
-                refreshed = True
-            elif status == 429 and attempts <= 5:
-                wait = int(headers.get("retry-after") or 5)
-                if wait > MAX_WAIT:
-                    raise RateLimited(
-                        f"Spotify asks to wait {wait // 60} minutes. Progress is "
-                        "saved: run the same command again later.")
-                self._sleep(wait + 1)
-            # A POST that failed half-way may have worked: never repeat it.
-            elif (status == 0 or status >= 500) and method != "POST" and attempts <= 3:
-                self._sleep(2 ** attempts)
-            else:
-                raise SpotifyError(f"{method} {path} failed ({status}): {raw[:300]!r}")
-
     def me(self) -> Json:
         return self.call("GET", "/me")
 
@@ -202,6 +106,14 @@ class Spotify:
                 return
             offset += 50
 
+    def own_playlists(self) -> list[Json]:
+        user = self.me()["id"]
+        return [p for p in self.my_playlists() if p["owner"]["id"] == user]
+
+    @staticmethod
+    def playlist_url(playlist_id: str) -> str:
+        return f"https://open.spotify.com/playlist/{playlist_id}"
+
     def create_playlist(self, name: str, description: str, public: bool) -> Json:
         return self.call("POST", "/me/playlists", body={
             "name": name, "description": description, "public": public})
@@ -210,8 +122,10 @@ class Spotify:
         self.call("PUT", f"/playlists/{playlist_id}",
                   body={"description": description})
 
-    def replace_items(self, playlist_id: str, uris: list[str]) -> None:
+    def replace_items(self, playlist_id: str, uris: list[str]) -> bool:
+        """Returns whether anything was written: here, always."""
         self.call("PUT", f"/playlists/{playlist_id}/items", body={"uris": uris[:100]})
         for start in range(100, len(uris), 100):
             self.call("POST", f"/playlists/{playlist_id}/items",
                       body={"uris": uris[start:start + 100]})
+        return True

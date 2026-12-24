@@ -17,5 +17,5 @@ echo "verifying $image"
 kubectl apply -f deploy/namespace.yaml
 kubectl apply -f deploy/storage.yaml -f deploy/networkpolicy.yaml
 kubectl -n hitparade get secret hitparade-env >/dev/null 2>&1 || { echo "run deploy/create-secret.sh first" >&2; exit 1; }
-sed "s|IMAGE_PLACEHOLDER|$image|" deploy/cronjob.yaml | kubectl apply -f -
+sed "s|IMAGE_PLACEHOLDER|$image|g" deploy/cronjob.yaml | kubectl apply -f -
 echo "deployed $VERSION"
