@@ -40,6 +40,10 @@ def video_id(value: str) -> str:
     return found.group(1)
 
 
+def _show(text: str) -> None:
+    print(text, flush=True)  # the code must appear even when output is a pipe
+
+
 # --- reading a video as a song ---------------------------------------------
 def _clean_title(text: str) -> str:
     text = re.sub(r"\([^)]*\)|\[[^\]]*\]", lambda m: _NOISE.sub(" ", m.group()), text)
@@ -166,7 +170,7 @@ class YouTube(Client):
         return self._form(ACCOUNTS + "/token", {
             "client_id": self.client_id, "client_secret": self.client_secret, **form})
 
-    def login(self, output: Callable[[str], None] = print) -> None:
+    def login(self, output: Callable[[str], None] = _show) -> None:
         """Device sign-in: the browser can be on any other device."""
         status, _, raw = self._send(self._form(
             ACCOUNTS + "/device/code", {"client_id": self.client_id, "scope": SCOPE}))
