@@ -1,5 +1,6 @@
 """What the Spotify and YouTube clients share: sign-in storage, retries, errors."""
 import json
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -133,4 +134,6 @@ class Client:
             elif (status == 0 or status >= 500) and method != "POST" and attempts <= 3:
                 self._sleep(2 ** attempts)
             else:
-                raise ServiceError(f"{method} {path} failed ({status}): {raw[:300]!r}")
+                # The reply goes to the log only: errors are also sent as notifications.
+                print(f"{self.name} answered: {raw[:300]!r}", file=sys.stderr)
+                raise ServiceError(f"{self.name}: {method} {path} failed ({status})")

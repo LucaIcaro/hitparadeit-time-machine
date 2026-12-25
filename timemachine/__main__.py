@@ -68,12 +68,19 @@ def latest_saturday(today: dt.date) -> dt.date:
     return today - dt.timedelta(days=(today.weekday() - 5) % 7)
 
 
+def _harmless(cell: Any) -> Any:
+    """Titles come from strangers: a spreadsheet must not run one as a formula."""
+    if isinstance(cell, str) and cell.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + cell
+    return cell
+
+
 def write_missing(path: Path, rows: list[list[Any]]) -> None:
     with path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         writer.writerow(["years_ago", "chart_date", "rank", "artist", "title",
                          "closest_artist", "closest_title", "closest_uri"])
-        writer.writerows(rows)
+        writer.writerows([_harmless(cell) for cell in row] for row in rows)
 
 
 def show_charts(args: argparse.Namespace, source: charts.Charts) -> int:

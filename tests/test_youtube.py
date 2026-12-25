@@ -245,6 +245,19 @@ class ClientTests(unittest.TestCase):
             api.replace_items("P", ["v"])
         self.assertEqual(calls, ["GET", "POST"])
 
+    def test_replies_are_kept_out_of_error_messages(self):
+        api = signed_in(temp(self), lambda _: (400, {}, b'{"private": "detail"}'))
+        with (contextlib.redirect_stderr(io.StringIO()) as log,
+              self.assertRaises(service.ServiceError) as caught):
+            api.own_playlists()
+        self.assertNotIn("detail", str(caught.exception))
+        self.assertIn("detail", log.getvalue())
+
+    def test_report_cells_cannot_be_formulas(self):
+        path = temp(self) / "missing.csv"
+        cli.write_missing(path, [[10, "=HYPERLINK(1)", "Volare"]])
+        self.assertIn("10,'=HYPERLINK(1),Volare", path.read_text())
+
     def test_daily_limit_reported_as_429(self):
         answer = (429, {}, b'{"error": {"message": "limit SearchQueriesPerDay"}}')
         with self.assertRaises(service.QuotaExceeded):
