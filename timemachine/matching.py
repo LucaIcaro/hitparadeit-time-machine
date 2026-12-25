@@ -1,4 +1,4 @@
-"""Find the Spotify track for a chart song, and refuse doubtful results."""
+"""Find the track or video for a chart song, and refuse doubtful results."""
 import re
 import unicodedata
 from collections.abc import Callable
@@ -15,8 +15,11 @@ GOOD_ENOUGH = 0.95
 _ARTICLES = {"the", "a", "an", "il", "lo", "la", "i", "gli", "le", "un", "uno", "una"}
 _SPLIT_ARTISTS = re.compile(
     r"\s*(?:&|,|/|\+|\s(?:e|and|feat\.?|ft\.?|featuring|con|with|x|vs\.?)\s)\s*", re.I)
-_IMITATIONS = re.compile(r"\b(karaoke|tribute|made famous|in the style of|cover)\b", re.I)
-_VARIANTS = re.compile(r"\b(live|remix|instrumental|strumentale|dal vivo)\b", re.I)
+_IMITATIONS = re.compile(r"\b(karaoke|tribute|made famous|in the style of|cover|parodia|"
+    r"tutorial|nightcore|sped up|slowed|base musicale|8d audio)\b", re.I)
+_VARIANTS = re.compile(
+    r"\b(live|remix|instrumental|strumentale|dal vivo|acoustic|acustic[ao]|extended|"
+    r"concerto|legendado|traducao|tradução|(?:19|20)\d\d version)\b", re.I)
 _SUFFIX = re.compile(
     r"\s+-\s+.*\b(remaster\w*|version|versione|mix|edit|mono|stereo|live|from|dal film|"
     r"feat|radio|original|bonus|\d{4})\b.*$", re.I)
@@ -91,9 +94,9 @@ def score_track(song: Song, track: dict[str, Any]) -> Match:
     artist = max((_artist_similarity(wanted, found)
                   for wanted in artist_variants(song.artist) for found in names),
                  default=0.0)
-    penalty = 0.0
+    penalty = float(track.get("penalty", 0.0))
     if _VARIANTS.search(track["name"]) and not _VARIANTS.search(source):
-        penalty = 0.1
+        penalty += 0.1
     imitation = bool(_IMITATIONS.search(everything)
                      and not _IMITATIONS.search(source))
     accepted = title >= MIN_TITLE and artist >= MIN_ARTIST and not imitation
@@ -118,11 +121,23 @@ def queries(song: Song) -> list[str]:
     return list(dict.fromkeys(result))
 
 
-def find_track(song: Song,
-               search: Callable[[str], list[dict[str, Any]]]) -> Match | None:
+def few_queries(song: Song) -> list[str]:
+    """At most two plain searches, for a service that allows only 100 a day."""
+    artists = artist_variants(song.artist)
+    main = artists[1] if len(artists) > 1 else artists[0]
+    parts = [p for p in re.split(r"[/|]", song.title) if p.strip()] or [song.title]
+    texts = [f"{title} {main}" for title in [*parts, *song.originals]]
+    texts.append(f"{parts[0]} {song.artist}")
+    # YouTube reads quotes, "-" and "|" as search operators.
+    plain = [" ".join(re.sub(r'["|/-]', " ", text).split()) for text in texts]
+    return list(dict.fromkeys(plain))[:2]
+
+
+def find_track(song: Song, search: Callable[[str], list[dict[str, Any]]],
+               make_queries: Callable[[Song], list[str]] = queries) -> Match | None:
     """Return the best Match, which may be rejected, or None if nothing at all."""
     best: Match | None = None
-    for query in queries(song):
+    for query in make_queries(song):
         for track in search(query):
             candidate = score_track(song, track)
             if best is None or (candidate.accepted, candidate.score) > (best.accepted,

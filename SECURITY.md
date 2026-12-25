@@ -11,6 +11,9 @@ security problem. I will answer within a week.
 - A Spotify client ID and secret, and a Spotify sign-in token with permission to read and
   change **your own playlists only**. They live in `.env` and `data/token.json`, which Git
   ignores. The token file is private to your user.
+- Optionally, a Google client ID and secret and a YouTube sign-in token
+  (`data/youtube-token.json`). YouTube has no playlists-only permission: this token can
+  manage the **whole YouTube channel**, though the program only touches playlists.
 - No dependencies at runtime: the program uses only Python's standard library.
 - It never forwards credentials on redirects, limits the size of every response, and
   does not write response bodies from sign-in requests to logs.
@@ -20,7 +23,8 @@ security problem. I will answer within a week.
 
 - Anyone who can read `.env` or `data/token.json` can change your playlists. Keep those
   files private; if one leaks, revoke the app in your Spotify account and rotate the
-  client secret in the Spotify developer dashboard.
+  client secret in the Spotify developer dashboard. For YouTube, revoke the app at
+  https://myaccount.google.com/connections and reset the client secret in Google Cloud.
 - An ntfy.sh topic is protected only by its name: use a long random one.
 
 ## Releases
