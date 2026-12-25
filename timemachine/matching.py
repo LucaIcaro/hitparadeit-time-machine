@@ -17,7 +17,9 @@ _SPLIT_ARTISTS = re.compile(
     r"\s*(?:&|,|/|\+|\s(?:e|and|feat\.?|ft\.?|featuring|con|with|x|vs\.?)\s)\s*", re.I)
 _IMITATIONS = re.compile(r"\b(karaoke|tribute|made famous|in the style of|cover|parodia|"
     r"tutorial|nightcore|sped up|slowed|base musicale|8d audio)\b", re.I)
-_VARIANTS = re.compile(r"\b(live|remix|instrumental|strumentale|dal vivo)\b", re.I)
+_VARIANTS = re.compile(
+    r"\b(live|remix|instrumental|strumentale|dal vivo|acoustic|acustic[ao]|extended|"
+    r"concerto|legendado|traducao|tradução|(?:19|20)\d\d version)\b", re.I)
 _SUFFIX = re.compile(
     r"\s+-\s+.*\b(remaster\w*|version|versione|mix|edit|mono|stereo|live|from|dal film|"
     r"feat|radio|original|bonus|\d{4})\b.*$", re.I)

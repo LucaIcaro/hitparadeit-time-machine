@@ -169,6 +169,12 @@ class VideoTests(unittest.TestCase):
                         "Provided to YouTube by X\n\nVolare · Domenico Modugno\n\nAlbum")
         self.assertTrue(self.best(song(), release).accepted)
 
+    def test_other_versions_rank_below_the_original(self):
+        original = topic("original", "Volare", "Domenico Modugno")
+        for extra in ("Acoustic", "1987 Version", "Extended Version", "Tradução"):
+            other = topic("other", f"Volare ({extra})", "Domenico Modugno")
+            self.assertEqual(self.best(song(), other, original).uri, "original", extra)
+
     def test_at_most_two_searches(self):
         for wanted in (song("A/B|C", "X & Y", ("D",)), song()):
             asked = matching.few_queries(wanted)
