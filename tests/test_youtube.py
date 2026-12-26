@@ -258,6 +258,28 @@ class ClientTests(unittest.TestCase):
         cli.write_missing(path, [[10, "=HYPERLINK(1)", "Volare"]])
         self.assertIn("10,'=HYPERLINK(1),Volare", path.read_text())
 
+    def test_an_aborted_insert_is_retried(self):
+        aborted = (409, {}, b'{"error": {"errors": [{"reason": "SERVICE_UNAVAILABLE"}]}}')
+        answers = [(200, {}, b"{}"), aborted, (200, {}, b"{}")]
+        api = signed_in(temp(self), lambda _: answers.pop(0))
+        self.assertTrue(api.replace_items("P", ["v"]))
+        self.assertEqual(answers, [])
+
+    def test_retries_of_an_aborted_insert_end(self):
+        calls = []
+
+        def opener(request):
+            calls.append(request.get_method())
+            if request.get_method() == "GET":
+                return 200, {}, b"{}"
+            return 409, {}, b"SERVICE_UNAVAILABLE"
+
+        api = signed_in(temp(self), opener)
+        with (contextlib.redirect_stderr(io.StringIO()),
+              self.assertRaises(service.ServiceError)):
+            api.replace_items("P", ["v"])
+        self.assertEqual(calls.count("POST"), 4)
+
     def test_daily_limit_reported_as_429(self):
         answer = (429, {}, b'{"error": {"message": "limit SearchQueriesPerDay"}}')
         with self.assertRaises(service.QuotaExceeded):

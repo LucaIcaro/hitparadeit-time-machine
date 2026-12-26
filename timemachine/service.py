@@ -105,6 +105,10 @@ class Client:
     def _check_quota(self, path: str, status: int, body: bytes) -> None:
         """Raise QuotaExceeded if the answer means that waiting will not help today."""
 
+    def _transient(self, path: str, status: int, body: bytes) -> bool:
+        """A passing failure after which even a POST is safe to repeat."""
+        return False
+
     def call(self, method: str, path: str, params: Json | None = None,
              body: Json | None = None) -> Json:
         url = self.api + path + ("?" + urllib.parse.urlencode(params) if params else "")
@@ -130,8 +134,10 @@ class Client:
                         f"{self.name} asks to wait {wait // 60} minutes. Progress is "
                         "saved: run the same command again later.")
                 self._sleep(wait + 1)
-            # A POST that failed half-way may have worked: never repeat it.
-            elif (status == 0 or status >= 500) and method != "POST" and attempts <= 3:
+            # A POST that failed half-way may have worked: never repeat it, unless
+            # the service is known to have dropped it.
+            elif attempts <= 3 and (self._transient(path, status, raw) or (
+                    method != "POST" and (status == 0 or status >= 500))):
                 self._sleep(2 ** attempts)
             else:
                 # The reply goes to the log only: errors are also sent as notifications.

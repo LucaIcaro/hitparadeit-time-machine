@@ -212,6 +212,12 @@ class YouTube(Client):
             raise QuotaExceeded(f"the YouTube {_allowance(path)} allowance for today "
                                 "is used up")
 
+    def _transient(self, path: str, status: int, body: bytes) -> bool:
+        # YouTube now and then aborts a playlist change. Only for entries: should one
+        # have been applied after all, the next comparison removes the duplicate.
+        return (path == "/playlistItems" and status == 409
+                and b"SERVICE_UNAVAILABLE" in body)
+
     def call(self, method: str, path: str, params: Json | None = None,
              body: Json | None = None) -> Json:
         if _allowance(path) in self._spent:
