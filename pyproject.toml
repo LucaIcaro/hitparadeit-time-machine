@@ -1,6 +1,6 @@
 [project]
 name = "hitparadeit-time-machine"
-version = "0.2.0"
+version = "0.2.1"
 description = "Spotify and YouTube Music playlists of what Italy listened to this week, decades ago"
 readme = "README.md"
 license = "MIT"
