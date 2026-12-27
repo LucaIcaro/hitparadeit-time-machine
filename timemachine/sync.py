@@ -8,7 +8,7 @@ from .charts import Song
 from .matching import Match, find_track, queries
 from .store import Store, song_key
 
-NAME = "Italian top music {years_ago} years ago"
+NAME = "Italy Top Hits: This Week {years_ago} Years Ago"
 DESCRIPTION = ("La classifica italiana del {date:%d/%m/%Y}, da hitparadeitalia.it - "
                "{found} canzoni su {total}")
 
@@ -73,7 +73,7 @@ class PlaylistApi(Protocol):
     def create_playlist(self, name: str, description: str,
                         public: bool) -> dict[str, Any]: ...
     def replace_items(self, playlist_id: str, uris: list[str]) -> bool: ...
-    def set_description(self, playlist_id: str, description: str) -> None: ...
+    def set_details(self, playlist_id: str, name: str, description: str) -> None: ...
 
 
 @dataclass
@@ -111,5 +111,5 @@ class Publisher:
         # Saved before filling, so a failure here does not cause a duplicate later.
         self.store.put_playlist(years_ago, playlist["id"])
         changed = self.api.replace_items(playlist["id"], result.uris)
-        self.api.set_description(playlist["id"], description)
+        self.api.set_details(playlist["id"], name, description)
         return Published(self.api.playlist_url(playlist["id"]), changed)

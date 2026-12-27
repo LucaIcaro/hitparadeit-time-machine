@@ -174,8 +174,8 @@ class FakeSpotify:
         self.items[playlist_id] = uris
         return True
 
-    def set_description(self, playlist_id, description):
-        self.description = description
+    def set_details(self, playlist_id, name, description):
+        self.name, self.description = name, description
 
 
 class SyncTests(unittest.TestCase):
@@ -189,8 +189,16 @@ class SyncTests(unittest.TestCase):
             sync.Publisher(api, self.store).publish(
                 50, dt.date(1976, 12, day), sync.Result(1, uris))
         self.assertEqual((api.created, api.items["new"]), (1, ["b"]))
-        self.assertEqual(api.lists[0]["name"], "Italian top music 50 years ago")
+        self.assertEqual(api.name, "Italy Top Hits: This Week 50 Years Ago")
         self.assertIn("17/12/1976", api.description)
+
+    def test_a_stored_playlist_is_renamed_not_recreated(self):
+        api = FakeSpotify([{"id": "old", "name": "An earlier name"}])
+        self.store.put_playlist(50, "old")
+        sync.Publisher(api, self.store).publish(
+            50, dt.date(1976, 12, 18), sync.Result(1, ["a"]))
+        self.assertEqual((api.created, list(api.items)), (0, ["old"]))
+        self.assertEqual(api.name, "Italy Top Hits: This Week 50 Years Ago")
 
     def test_empty_result_leaves_playlist_alone(self):
         api = FakeSpotify()

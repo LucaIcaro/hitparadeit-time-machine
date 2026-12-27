@@ -118,9 +118,9 @@ class Spotify(Client):
         return self.call("POST", "/me/playlists", body={
             "name": name, "description": description, "public": public})
 
-    def set_description(self, playlist_id: str, description: str) -> None:
+    def set_details(self, playlist_id: str, name: str, description: str) -> None:
         self.call("PUT", f"/playlists/{playlist_id}",
-                  body={"description": description})
+                  body={"name": name, "description": description})
 
     def replace_items(self, playlist_id: str, uris: list[str]) -> bool:
         """Returns whether anything was written: here, always."""

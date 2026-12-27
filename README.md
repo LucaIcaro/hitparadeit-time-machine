@@ -2,7 +2,7 @@
 
 Keeps Spotify and, optionally, YouTube Music playlists of what Italy listened to in this week 10, 20, 30, 40, 50 and 60
 years ago, taken from the weekly singles charts of [hitparadeitalia.it](https://hitparadeitalia.it/).
-The playlists are called `Italian top music N years ago`. Each holds the top 50 of that
+The playlists are called `Italy Top Hits: This Week N Years Ago`. Each holds the top 50 of that
 week's chart, or the whole chart when it is shorter (the 1980s-2000s charts have 20),
 in chart order, and is updated every week. "70 years ago" starts in 2029: weekly charts
 only exist from 1959.

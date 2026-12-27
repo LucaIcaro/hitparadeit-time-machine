@@ -278,13 +278,14 @@ class YouTube(Client):
         self._created.add(made["id"])
         return self._remember(made)
 
-    def set_description(self, playlist_id: str, description: str) -> None:
+    def set_details(self, playlist_id: str, name: str, description: str) -> None:
         playlist = self._playlists[playlist_id]
-        if playlist["description"] != description:
+        wanted = {"name": name, "description": description}
+        if any(playlist[key] != value for key, value in wanted.items()):
             self.call("PUT", "/playlists", {"part": "snippet"}, {
                 "id": playlist_id,
-                "snippet": {"title": playlist["name"], "description": description}})
-            playlist["description"] = description
+                "snippet": {"title": name, "description": description}})
+            playlist.update(wanted)
 
     def items(self, playlist_id: str) -> list[tuple[str, str]]:
         """(item id, video id) in playlist order."""
