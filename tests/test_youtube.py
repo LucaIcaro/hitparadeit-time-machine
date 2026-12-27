@@ -361,6 +361,18 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(self.sent, [])
         self.assertIn("no change", self.output)
 
+    def test_an_old_title_is_replaced(self):
+        server = FakeServer(self.videos)
+        self.run_sync(server)
+        server.playlists["P0"]["snippet"]["title"] = "An earlier name"
+        server.log.clear()
+        self.run_sync(server)
+        self.assertEqual(server.playlists["P0"]["snippet"]["title"],
+                         "Italy Top Hits: This Week 40 Years Ago")
+        self.assertEqual([call for call in server.log if call[0] != "GET"],
+                         [("PUT", "/playlists")])
+        self.assertEqual(len(server.playlists), 1)
+
     def test_deleted_video_is_replaced(self):
         server = FakeServer(self.videos)
         self.run_sync(server)
