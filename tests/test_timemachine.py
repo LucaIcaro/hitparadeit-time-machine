@@ -340,8 +340,26 @@ class CommandTests(unittest.TestCase):
         self.assertEqual((code, api.created, len(api.items["new"])), (1, 1, 12))
         self.assertIn("30 years ago", sent[0][0])
         self.assertIn("40 years ago (", sent[1][0])
-        self.assertIn("12/12 songs", sent[1][0])
+        self.assertIn("12/12 songs, 0 new", sent[1][0])
         self.assertIn("160 days", sent[2][0])
+
+    def test_counts_songs_new_since_last_week(self):
+        def chart(*titles):
+            return "<table>" + "".join(
+                f"<tr><td>{i}</td><td>^</td><td>{title}</td><td>A</td></tr>"
+                for i, title in enumerate(titles, 1)) + "</table>"
+
+        before = [f"Titolo {i}" for i in range(1, 13)]
+        weeks = "<a href=86/hp860531.htm><a href=86/hp860607.htm>"
+        pages = {"hp_weeks/hpw_1986.htm": weeks,
+                 "hp_weeks/86/hp860531.htm": chart(*before),
+                 # two newcomers, the rest in a different order
+                 "hp_weeks/86/hp860607.htm": chart("Nuovo", "Altro", *before[9::-1])}
+        source = charts.Charts(temp(self), delay=0,
+                               download=lambda p: (200, pages[p].encode()))
+        args = cli.build_parser().parse_args(["sync", "--date", "2026-06-06"])
+        songs = source.chart_for(dt.date(1986, 6, 6)).songs
+        self.assertEqual(cli.new_songs(source, args, 40, songs), 2)
 
     def test_expired_sign_in_is_notified(self):
         api = self.api()
