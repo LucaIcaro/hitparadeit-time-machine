@@ -98,6 +98,20 @@ def show_charts(args: argparse.Namespace, source: charts.Charts) -> int:
     return 1 if failed else 0
 
 
+def new_songs(source: charts.Charts, args: argparse.Namespace, years_ago: int,
+              songs: list[charts.Song]) -> int | None:
+    """How many were not in the chart used a week earlier. None if that one is unknown."""
+    week_before = args.date - dt.timedelta(days=7)
+    try:
+        previous = source.chart_for(charts.years_before(week_before, years_ago))
+    except charts.ChartError as error:  # only a detail of the message: carry on
+        print(f"{years_ago} years ago: no comparison with last week ({error})",
+              file=sys.stderr)
+        return None
+    before = {store.song_key(song) for song in previous.songs[:args.limit]}
+    return len({store.song_key(song) for song in songs} - before)
+
+
 def update(args: argparse.Namespace, source: charts.Charts, notify: Notifier) -> int:
     """Match every decade and, for `sync`, write the playlists."""
     api = client(args)
@@ -113,6 +127,7 @@ def update(args: argparse.Namespace, source: charts.Charts, notify: Notifier) ->
     problems: list[str] = []
     paused: list[str] = []
     summary: list[str] = []
+    total_new = 0
 
     def problem(years_ago: int, reason: object) -> None:
         problems.append(f"{years_ago} years ago: {reason}")
@@ -149,8 +164,13 @@ def update(args: argparse.Namespace, source: charts.Charts, notify: Notifier) ->
                 problem(years_ago, error)
                 continue
             if changed:
-                summary.append(f"{years_ago} years ago ({chart.date:%d/%m/%Y}): "
-                               f"{result.found}/{result.total} songs")
+                entry = (f"{years_ago} years ago ({chart.date:%d/%m/%Y}): "
+                         f"{result.found}/{result.total} songs")
+                count = new_songs(source, args, years_ago, songs)
+                if count is not None:
+                    entry += f", {count} new"
+                    total_new += count
+                summary.append(entry)
             print(line, flush=True)
             if args.verbose:
                 for song, match in result.matched:
@@ -171,7 +191,8 @@ def update(args: argparse.Namespace, source: charts.Charts, notify: Notifier) ->
                    urgent=True)
         if summary:
             later = "\nContinues tomorrow: " + ", ".join(paused) if paused else ""
-            notify(f"{len(summary)} playlists updated{on}:\n" + "\n".join(summary) + later)
+            notify(f"{len(summary)} playlists updated{on}, {total_new} new songs in the "
+                   "charts since last week:\n" + "\n".join(summary) + later)
         # A YouTube sign-in does not end as long as it is used.
         if not on_youtube and age >= spotify.WARN_AFTER_DAYS:
             notify(f"The Spotify sign-in is {age} days old and ends after about 180. "

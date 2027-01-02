@@ -70,7 +70,8 @@ video links.
 
 If `NTFY_URL` is set (for example `https://ntfy.sh/<a-long-random-topic>`), `sync` sends
 status messages: a failure, a sign-in that is about to expire, and a quiet message after
-a normal run, so that silence means the job did not run. They never contain secrets.
+a normal run, with how many songs are new since last week's chart, so that silence means
+the job did not run. They never contain secrets.
 
 ## Being polite to the site
 
